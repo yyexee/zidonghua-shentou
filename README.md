@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://yyexee.github.io/nautilus-trader/"><img src="docs/assets/banner.svg" alt="NautilusTrader" width="100%"></a>
+  <a href="https://yyexee.github.io/nautilus-trader/"><img src="https://github.com/yyexee/nautilus-trader/raw/main/docs/assets/banner.svg" alt="NautilusTrader" width="100%"></a>
 </p>
 
 <p align="center"><a href="https://yyexee.github.io/nautilus-trader/"><b>⬆ Essential Tutorial Docs</b></a></p>
