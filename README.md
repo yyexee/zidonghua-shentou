@@ -11,7 +11,7 @@
 **每个发现都可复现：agents · engine · playbooks · mcp_server · cli · benchmarks**
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![keyword](https://img.shields.io/badge/keyword-zidonghua-shentou-7c3aed?style=flat-square)](https://github.com/yyexee/zidonghua-shentou)
+[![keyword](https://img.shields.io/badge/keyword-zidonghua--shentou-7c3aed?style=flat-square)](https://github.com/yyexee/zidonghua-shentou)
 
 </div>
 
