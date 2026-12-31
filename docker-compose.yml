@@ -1,0 +1,87 @@
+# zidonghua-shentou docker-compose
+#
+# Profiles:
+#   default   — pull a built image and run `ptai mcp` for use as an MCP server
+#   dev       — local source mount, hot-reload, runs the API + dashboard
+#   menu      — interactive numeric launcher (hackingtool-style)
+#   serve     — HTTP REST API on :8888 with the dashboard at /dashboard/
+#
+# Usage:
+#   docker compose up                              # default: MCP server
+#   docker compose --profile dev up                # dev: local mount + hot reload
+#   docker compose --profile menu run --rm menu    # interactive launcher
+#   docker compose --profile serve up              # API + dashboard
+
+# Findings are kept in ./engagements on the host. Anywhere else in the container
+# they are lost when it is removed.
+
+services:
+
+  # ─── default: MCP server (stdio) ─────────────────────────────────────
+  zidonghua-shentou:
+    image: ghcr.io/yyexee/zidonghua-shentou:latest
+    container_name: zidonghua-shentou
+    stdin_open: true
+    tty: true
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - PENTEST_AI_LLM_PROVIDER=${PENTEST_AI_LLM_PROVIDER:-anthropic}
+      - PENTEST_AI_DB_PATH=/data/engagements/pentest_findings.db
+    volumes:
+      - ./engagements:/data/engagements
+    command: ["ptai", "mcp"]
+    profiles: [""]
+
+  # ─── dev: local source mount, hot reload ─────────────────────────────
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    container_name: zidonghua-shentou-dev
+    stdin_open: true
+    tty: true
+    environment:
+      - PYTHONUNBUFFERED=1
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - PENTEST_AI_DB_PATH=/data/engagements/pentest_findings.db
+    volumes:
+      - .:/workspace:rw
+      - ./engagements:/data/engagements
+      - venv:/workspace/.venv  # named volume so host venv doesn't leak in
+    working_dir: /workspace
+    command: ["bash"]
+    profiles: ["dev"]
+
+  # ─── menu: interactive launcher ──────────────────────────────────────
+  menu:
+    image: ghcr.io/yyexee/zidonghua-shentou:latest
+    container_name: zidonghua-shentou-menu
+    stdin_open: true
+    tty: true
+    environment:
+      - PENTEST_AI_DB_PATH=/data/engagements/pentest_findings.db
+    volumes:
+      - ./engagements:/data/engagements
+    command: ["ptai", "menu"]
+    profiles: ["menu"]
+
+  # ─── serve: HTTP REST API + dashboard ────────────────────────────────
+  serve:
+    image: ghcr.io/yyexee/zidonghua-shentou:latest
+    container_name: zidonghua-shentou-serve
+    ports:
+      - "8888:8888"
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - PENTEST_AI_API_TOKEN=${PENTEST_AI_API_TOKEN:-}
+      - PENTEST_AI_DB_PATH=/data/engagements/pentest_findings.db
+    volumes:
+      - ./engagements:/data/engagements
+    command: ["ptai", "serve", "--host", "0.0.0.0", "--port", "8888"]
+    profiles: ["serve"]
+
+volumes:
+  venv:

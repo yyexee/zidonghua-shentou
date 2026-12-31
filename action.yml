@@ -1,0 +1,49 @@
+name: "ptai scan"
+description: "Run ptai's deterministic web sweep and fail the build only on oracle-VERIFIED findings."
+author: "yyexee"
+branding:
+  icon: "shield"
+  color: "purple"
+
+inputs:
+  target:
+    description: "Target URL to scan (must be in scope / authorized)."
+    required: true
+  fail-on:
+    description: "Build gate: 'verified' (fail only on an oracle-VERIFIED finding), 'high' (fail on any critical/high finding), or 'never'. Unless it is 'never', a scan that could not finish also fails, with exit code 5."
+    required: false
+    default: "verified"
+  intensity:
+    description: "stealth | safe | normal | aggressive."
+    required: false
+    default: "normal"
+  python-version:
+    description: "Python version to run ptai on."
+    required: false
+    default: "3.12"
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install ptai
+      shell: bash
+      run: pipx install ptai || pip install --user ptai
+    - name: Scan and gate
+      shell: bash
+      # PENTEST_AI_AUP_ACCEPTED: you assert the target is authorized for testing.
+      # The inputs go through the environment: pasted into the command, a target
+      # taken from an issue title or a branch name would run as shell code.
+      env:
+        PENTEST_AI_AUP_ACCEPTED: "1"
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_INTENSITY: ${{ inputs.intensity }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+      run: >
+        ptai start
+        --scope web --no-llm --ci --no-sync
+        --intensity "$INPUT_INTENSITY"
+        --fail-on "$INPUT_FAIL_ON"
+        -- "$INPUT_TARGET"

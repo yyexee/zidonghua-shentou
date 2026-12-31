@@ -1,0 +1,25 @@
+# Local pre-commit hooks mirroring the CI `lint + type check` job
+# (.github/workflows/ci.yml). Drift here = drift in CI; keep them aligned.
+#
+# Opt-in per machine: after cloning, run `pre-commit install`. The hook
+# then runs on every `git commit` against staged files.
+#
+# Manual run: `pre-commit run --all-files`.
+
+repos:
+  # The versions from `pip install -e .[dev]`, as in CI. Pinned here, they fell
+  # behind and judged the code by other rules.
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff
+        entry: python -m ruff check
+        language: system
+        types_or: [python, pyi]
+
+      - id: mypy
+        name: mypy
+        entry: python -m mypy mcp_server engine tools agents --ignore-missing-imports
+        language: system
+        files: ^(mcp_server|engine|tools|agents)/.*\.py$
+        pass_filenames: false

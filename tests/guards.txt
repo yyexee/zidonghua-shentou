@@ -1,0 +1,37 @@
+# The tests that must never fail: a scan leaves its scope, something is called VERIFIED
+# without proof, or a secret is printed, stored or sent. One file per line.
+# Run by the `guards` job in .github/workflows/ci.yml and by scripts/quick-check.sh.
+# Keep the whole list under about two minutes. A bug of this kind gets its test here.
+
+# scope, consent and the stop switch
+tests/test_scope.py
+tests/test_scope_fixes.py
+tests/test_strict_scope_redirects.py
+tests/test_probe_scope.py
+tests/test_web_agent_scope_filter.py
+tests/test_bounty_guardrails_enforced.py
+tests/test_legacy_probes_under_program.py
+tests/test_scan_wide_safety.py
+tests/test_agent_loop_halt.py
+tests/test_agent_findings_saved.py
+tests/test_aup_consent.py
+tests/test_tests_stay_local.py
+
+# no proof, no finding
+tests/test_oracle_false_verdicts.py
+tests/test_verdict_abstain.py
+tests/test_findings_db_verdict_preservation.py
+tests/test_ingest_payload_verdict.py
+tests/test_sarif_verified_only.py
+tests/test_capsule_replay_guard.py
+tests/test_capsule_replay_scope.py
+
+# secrets
+tests/test_shared_output_is_safe.py
+tests/test_setup_plumbing.py
+tests/test_secure_credential.py
+tests/test_auth_profiles.py
+tests/test_auth_scan_fixes.py
+tests/test_oracle_data_exposure_cookie_isolation.py
+tests/test_report_export_fixes.py
+tests/test_github_action.py

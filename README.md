@@ -1,45 +1,65 @@
 <p align="center">
-  <a href="https://yyexee.github.io/nautilus-trader/"><img src="https://github.com/yyexee/nautilus-trader/raw/main/docs/assets/banner.svg" alt="NautilusTrader" width="100%"></a>
+  <a href="https://yyexee.github.io/zidonghua-shentou/"><img src="docs/assets/banner.svg" alt="自动化渗透" width="100%"></a>
 </p>
 
-<p align="center"><a href="https://yyexee.github.io/nautilus-trader/"><b>⬆ Essential Tutorial Docs</b></a></p>
+<p align="center"><a href="https://yyexee.github.io/zidonghua-shentou/"><b>⬆ 使用文档 · Docs</b></a></p>
 
 <div align="center">
 
-# NautilusTrader
+# zidonghua-shentou — 开源 AI 自动化渗透测试 Agent
 
-**Production-grade Rust-native event-driven trading engine**
+**每个发现都可复现：agents · engine · playbooks · mcp_server · cli · benchmarks**
 
-🔥 **The strongest nautilus-trader** — 100% self-tested · always-latest releases + free beta channel
-
-[![Version](https://img.shields.io/badge/version-v1.0.0-2f81f7?style=flat-square)](https://github.com/yyexee/nautilus-trader/releases)
-[![License](https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square)](LICENSE)
-[![keyword](https://img.shields.io/badge/keyword-nautilus-trader-7c3aed?style=flat-square)](https://github.com/yyexee/nautilus-trader)
-[![Telegram](https://img.shields.io/badge/Telegram-DHSpojia-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/DHSpojia)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![keyword](https://img.shields.io/badge/keyword-zidonghua-shentou-7c3aed?style=flat-square)](https://github.com/yyexee/zidonghua-shentou)
 
 </div>
 
 ---
 
-## What it is
+> 关键词：自动化渗透 · zidonghua-shentou
 
+## 简介
 
-With a compiled Rust message-bus core underneath ergonomic Python bindings, nautilus-trader unifies historical backtesting and live algorithmic order execution in one quantitative framework. Identical strategy code runs across deterministic tick simulations and real-time brokerage sessions, supported by multi-asset order-book modeling, pre-trade portfolio risk controls, and modular adapters for equities, derivatives, foreign exchange, and digital-asset venues.
+zidonghua-shentou 是**开源的 AI 自动化渗透测试工具**：一支由自主 Agent 组成的渗透小队——侦察、验证、利用、报告，每个发现都带可复现证据。仓库含 `agents/`、`engine/`、`playbooks/`、`mcp_server/`、`cli/`、`api/`、`benchmarks/` 与 Docker 一键部署。
 
-## Quick start
+## 亮点
+
+- agents/ 多 Agent 协作
+- engine/ 执行引擎 + playbooks/ 攻击剧本
+- mcp_server + cli + api
+- Docker 一键部署 · benchmarks 基准
+
+## 快速开始
 
 ```bash
-git clone https://github.com/yyexee/nautilus-trader
-cd nautilus-trader
-python -m nautilus_trader backtest --config config.toml
+git clone https://github.com/yyexee/zidonghua-shentou
+cd zidonghua-shentou
+pipx install ptai
+docker compose up -d
 ```
 
-## FAQ
+## 目录
 
-**What is nautilus-trader?** — Production-grade Rust-native event-driven trading engine
-**Is it self-hosted?** — Yes — it runs on your machine.
-**Is there a free beta?** — Yes — in the Telegram group.
+| 路径 | 作用 |
+|---|---|
+| `agents/` | Agent 定义 |
+| `engine/` | 执行引擎 |
+| `playbooks/` | 攻击剧本 |
+| `mcp_server/ · api/ · cli/` | 接口与服务 |
+| `benchmarks/ · docs/` | 基准与文档 |
 
-## License
+## 常见问题
 
-MIT
+**自动化渗透 是什么？**
+
+开源的 AI 自动化渗透测试 Agent：侦察 → 验证 → 利用 → 报告，发现可复现。
+
+**怎么起步？**
+
+`pipx install ptai`，或 `docker compose up -d`。
+
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。

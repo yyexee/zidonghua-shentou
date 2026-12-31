@@ -1,0 +1,194 @@
+"""LLMAgent backed by the Anthropic Messages API.
+
+Given a working-memory state snapshot and the registered handler list,
+asks Claude to return a JSON object with action/args/rationale, parses
+it, and returns an Action. Malformed responses fall back to 'finish'
+so the loop terminates rather than looping on a bad LLM output.
+"""
+from __future__ import annotations
+
+import enum
+import json
+import logging
+from typing import Any
+
+from engine.agent_loop import Action
+from engine.llm.model_limits import THINKING_ROOM
+
+logger = logging.getLogger("zidonghua-shentou.anthropic_agent")
+
+SYSTEM_PROMPT = """You are an offensive-security agent driving an
+authorized penetration test against a target. You have access to a
+fixed set of registered probe handlers. On each turn you receive the
+current engagement state (findings, endpoints, coverage, last action,
+last observation) and must respond with a single JSON object naming
+the next action to run.
+
+Response format, exact JSON, no prose around it:
+  {
+    "action": "<handler-name from the registered list, or 'finish'>",
+    "args": {<keyword args for the handler>},
+    "rationale": "<one short sentence why>"
+  }
+
+Pick 'finish' when the coverage matrix is full or no productive
+action remains. Pick a handler from the registered list otherwise.
+Do not invent handler names. Do not request actions outside the
+registered list.
+
+Authorized testing only. Never propose actions that would harm
+infrastructure outside the engagement scope.
+"""
+
+DEFAULT_MODEL = "claude-sonnet-5-5"
+
+
+_FINISH_NAMES = frozenset({"finish", "stop", "done"})
+
+
+class ResponseQuality(str, enum.Enum):
+    """Classifier for whether the LLM's last response was usable.
+
+    The agent loop reads this via getattr(agent, 'last_quality', VALID)
+    to count consecutive non-cooperative responses without changing the
+    LLMAgent Protocol signature. Per v0.17.0 plan, Change 1.
+
+    VALID            - JSON parsed cleanly; action.name is 'finish'/'stop'/'done'
+                       or appears in the registered handler list.
+    UNPARSEABLE      - no JSON, JSONDecodeError, empty, or the SDK call raised
+                       and the broad except caught it.
+    UNKNOWN_HANDLER  - parsed JSON but action.name is neither finish-like nor
+                       in the registry. The LLM hallucinated a probe.
+    """
+
+    VALID = "valid"
+    UNPARSEABLE = "unparseable"
+    UNKNOWN_HANDLER = "unknown_handler"
+
+
+class AnthropicAgent:
+    def __init__(
+        self,
+        client: Any,
+        registered_handlers: list[str],
+        *,
+        model: str = DEFAULT_MODEL,
+        max_tokens: int = 1024,
+    ):
+        self._client = client
+        self._handlers = list(registered_handlers)
+        self._model = model
+        self._max_tokens = max_tokens
+        # Set by decide_next_action on each call. Loop reads this side-channel
+        # to decide whether the response counts toward the fallback threshold.
+        self.last_quality: ResponseQuality = ResponseQuality.VALID
+        # The provider's message from the last call that raised, None once a
+        # call succeeds. The scan summary shows it when the loop fell back.
+        self.last_error: str | None = None
+
+    async def decide_next_action(self, state: dict[str, Any]) -> Action:
+        user_msg = self._render_user_message(state)
+        try:
+            # Duck-type the client. Native AsyncAnthropic SDK uses
+            # client.messages.create(...); the unified LLMClient from
+            # engine.llm.factory uses client.complete(messages=[...]).
+            # Supporting both keeps backward compat for tests that pass
+            # MagicMock with messages.create stubbed, AND lets cli/main.py
+            # route through the factory so OpenAI / Ollama / LiteLLM
+            # users actually work on the CLI agent-mode path (issue #12).
+            if hasattr(self._client, "complete"):
+                from engine.llm.client import LLMMessage
+                resp = await self._client.complete(
+                    messages=[
+                        LLMMessage(role="system", content=SYSTEM_PROMPT),
+                        LLMMessage(role="user", content=user_msg),
+                    ],
+                    max_tokens=self._max_tokens,
+                )
+                text = resp.content
+            else:
+                resp = await self._client.messages.create(
+                    model=self._model,
+                    max_tokens=self._max_tokens,
+                    system=SYSTEM_PROMPT,
+                    messages=[{"role": "user", "content": user_msg}],
+                )
+                text = self._extract_text(resp)
+        except Exception as e:
+            logger.warning("LLM call failed: %s", str(e) or type(e).__name__)
+            # A timeout has no text of its own.
+            self.last_error = str(e) or type(e).__name__
+            # Treat a swallowed SDK exception as an unparseable response so
+            # the loop's bad-response counter ticks up. Three of these in a
+            # row trigger the deterministic fallback.
+            self.last_quality = ResponseQuality.UNPARSEABLE
+            return Action(
+                name="finish",
+                rationale=f"LLM call failed, terminating: {e}",
+            )
+
+        self.last_error = None
+        action, quality = self._parse_action(text)
+        self.last_quality = quality
+        if quality is ResponseQuality.UNPARSEABLE and getattr(resp, "finish_reason", "") in ("length", "max_tokens"):
+            # A model that thinks first can spend the whole cap before it answers. The cap
+            # rises in steps because a small local server may refuse a large one.
+            self._max_tokens = min(self._max_tokens * 4, THINKING_ROOM)
+        return action
+
+    def _render_user_message(self, state: dict[str, Any]) -> str:
+        return (
+            "Registered handlers: " + json.dumps(self._handlers) + "\n\n"
+            "Engagement state:\n" + json.dumps(state, indent=2, sort_keys=True) +
+            "\n\nReply with a single JSON object as specified."
+        )
+
+    @staticmethod
+    def _extract_text(resp: Any) -> str:
+        try:
+            return resp.content[0].text or ""
+        except (AttributeError, IndexError, TypeError):
+            return ""
+
+    def _parse_action(self, text: str) -> tuple[Action, ResponseQuality]:
+        if not text:
+            return (
+                Action(name="finish", rationale="empty LLM response, unparseable"),
+                ResponseQuality.UNPARSEABLE,
+            )
+        start = text.find("{")
+        if start == -1:
+            return (
+                Action(name="finish", rationale="no JSON in LLM response, unparseable"),
+                ResponseQuality.UNPARSEABLE,
+            )
+        try:
+            # The first object only: some models add a remark or a second action.
+            payload, _ = json.JSONDecoder().raw_decode(text, start)
+        except ValueError:
+            return (
+                Action(name="finish", rationale="malformed JSON in LLM response, unparseable"),
+                ResponseQuality.UNPARSEABLE,
+            )
+        name = payload.get("action")
+        if not name or not isinstance(name, str):
+            return (
+                Action(name="finish", rationale="no action name in LLM response, unparseable"),
+                ResponseQuality.UNPARSEABLE,
+            )
+        args = payload.get("args") or {}
+        rationale = payload.get("rationale") or ""
+        if not isinstance(args, dict):
+            args = {}
+        if not isinstance(rationale, str):
+            rationale = str(rationale)
+
+        action = Action(name=name, args=args, rationale=rationale)
+
+        # finish/stop/done are always VALID. Early-finish-with-zero-findings
+        # is the loop's concern (handled at run_agent_loop), not the parser's.
+        if name in _FINISH_NAMES:
+            return (action, ResponseQuality.VALID)
+        if name not in self._handlers:
+            return (action, ResponseQuality.UNKNOWN_HANDLER)
+        return (action, ResponseQuality.VALID)

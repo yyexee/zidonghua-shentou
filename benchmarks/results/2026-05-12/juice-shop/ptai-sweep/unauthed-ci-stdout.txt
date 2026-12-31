@@ -1,0 +1,12 @@
+zidonghua-shentou performs real network operations. Authorized targets only.
+AUP: https://yyexee.github.io/zidonghua-shentou/aup  ·  Terms: https://yyexee.github.io/zidonghua-shentou/terms
+
+{"message": "engagement_starting", "target": "http://127.0.0.1:3001", "scope": "web"}
+╭───── Starting Engagement ─────╮
+│ zidonghua-shentou v0.13.0            │
+│ Target: http://127.0.0.1:3001 │
+│ Scope: web                    │
+│ Intensity: normal             │
+╰───────────────────────────────╯
+⠼ Scanning http://127.0.0.1:3001...
+{"message": "engagement_complete", "engagement_id": "08905c07", "target": "http://127.0.0.1:3001", "total_findings": 88, "by_severity": {"critical": 16, "high": 30, "info": 23, "low": 6, "medium": 13}, "phase_errors": {}}

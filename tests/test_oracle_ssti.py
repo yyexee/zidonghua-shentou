@@ -1,0 +1,172 @@
+"""SSTI polyglot oracle: re-prove server-side template injection by confirming
+the polyglot payload renders the eval marker while a benign control twin does
+NOT, N/N. A page that echoes the marker regardless (no template evaluation)
+returns the marker for both payloads, so the false-control twin makes the oracle
+abstain rather than earn a false verdict.
+"""
+from __future__ import annotations
+
+import pytest
+
+from engine.oracles import build_oracle_from_finding
+
+
+def _finding():
+    return {
+        "title": "Server-side template injection on http://t/render",
+        "target": "http://t/render",
+        "verification_recipe": {
+            "oracle": "ssti", "url": "http://t/render", "param": "template",
+            "polyglot": "${{137*97}}", "marker": "13289",
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_ssti_oracle_verifies_when_polyglot_renders_marker_control_does_not(monkeypatch):
+    async def fake_get(session, url, headers=None, **kw):
+        if "137%2A97" in url:  # polyglot is template-evaluated -> 13289
+            return 200, {}, "<html>result: 13289</html>"
+        return 200, {}, "<html>result: ptaictl</html>"  # control echoed verbatim
+
+    monkeypatch.setattr("engine.probes.primitives.http_get", fake_get)
+    oracle = build_oracle_from_finding(_finding(), object(), "stealth")
+    assert oracle is not None
+    result = await oracle.verify()
+    assert result.passed and result.successes == result.attempts
+
+
+@pytest.mark.asyncio
+async def test_ssti_oracle_abstains_when_echo_page_returns_marker_for_both(monkeypatch):
+    async def fake_get(session, url, headers=None, **kw):
+        # Echo page: the literal "13289" appears regardless of evaluation, so the
+        # benign control body ALSO contains it -> no FP earned.
+        return 200, {}, "<html>you searched for 13289</html>"
+
+    monkeypatch.setattr("engine.probes.primitives.http_get", fake_get)
+    oracle = build_oracle_from_finding(_finding(), object(), "stealth")
+    result = await oracle.verify()
+    assert not result.passed
+
+
+@pytest.mark.asyncio
+async def test_ssti_oracle_abstains_when_neither_body_contains_marker(monkeypatch):
+    async def fake_get(session, url, headers=None, **kw):
+        return 200, {}, "<html>nothing here</html>"
+
+    monkeypatch.setattr("engine.probes.primitives.http_get", fake_get)
+    oracle = build_oracle_from_finding(_finding(), object(), "stealth")
+    result = await oracle.verify()
+    assert not result.passed
+
+
+@pytest.mark.asyncio
+async def test_ssti_oracle_abstains_when_only_control_renders_marker(monkeypatch):
+    # Directionality guard: if the CONTROL body carries the marker but the
+    # polyglot does not, the asymmetry is reversed and must NOT earn a verdict.
+    async def fake_get(session, url, headers=None, **kw):
+        if "137%2A97" in url:  # polyglot: marker absent
+            return 200, {}, "<html>result: nope</html>"
+        return 200, {}, "<html>result: 13289</html>"  # control: marker present
+
+    monkeypatch.setattr("engine.probes.primitives.http_get", fake_get)
+    oracle = build_oracle_from_finding(_finding(), object(), "stealth")
+    result = await oracle.verify()
+    assert not result.passed
+
+
+@pytest.mark.asyncio
+async def test_ssti_oracle_verifies_error_based_ssti_on_non_200(monkeypatch):
+    # Error-based SSTI (PortSwigger's #1 web technique of 2025) surfaces the eval
+    # marker on a 4xx/5xx error page. The verdict rests on the marker differential
+    # (the polyglot renders it, the benign control does not), not on a 200 status,
+    # so a real error-based SSTI must VERIFY. Confirmed live: a honeypot /error
+    # sink returns 400 with the evaluated marker.
+    async def fake_get(session, url, headers=None, **kw):
+        if "137%2A97" in url:  # polyglot evaluated on the error page
+            return 400, {}, "<html>error: 13289</html>"
+        return 400, {}, "<html>error: ptaictl</html>"  # control echoed, no marker
+
+    monkeypatch.setattr("engine.probes.primitives.http_get", fake_get)
+    oracle = build_oracle_from_finding(_finding(), object(), "stealth")
+    result = await oracle.verify()
+    assert result.passed and result.successes == result.attempts
+
+
+@pytest.mark.asyncio
+async def test_ssti_oracle_abstains_on_transport_error(monkeypatch):
+    # A transport error (http_get sentinel status 0) is not a response: abstain.
+    async def fake_get(session, url, headers=None, **kw):
+        return 0, {}, ""
+
+    monkeypatch.setattr("engine.probes.primitives.http_get", fake_get)
+    oracle = build_oracle_from_finding(_finding(), object(), "stealth")
+    result = await oracle.verify()
+    assert not result.passed
+
+
+@pytest.mark.asyncio
+async def test_ssti_oracle_verified_evidence_states_marker_only_for_polyglot(monkeypatch):
+    async def fake_get(session, url, headers=None, **kw):
+        if "137%2A97" in url:
+            return 200, {}, "<html>result: 13289</html>"
+        return 200, {}, "<html>result: ptaictl</html>"
+
+    monkeypatch.setattr("engine.probes.primitives.http_get", fake_get)
+    oracle = build_oracle_from_finding(_finding(), object(), "stealth")
+    result = await oracle.verify()
+    assert result.passed
+    assert "polyglot" in result.evidence.diff
+    assert "control" in result.evidence.diff
+
+
+def test_ssti_build_oracle_returns_none_without_polyglot_or_marker():
+    no_polyglot = {
+        "title": "t", "target": "http://t/render",
+        "verification_recipe": {"oracle": "ssti", "url": "http://t/render", "marker": "49"},
+    }
+    no_marker = {
+        "title": "t", "target": "http://t/render",
+        "verification_recipe": {"oracle": "ssti", "url": "http://t/render", "polyglot": "${{7*7}}"},
+    }
+    assert build_oracle_from_finding(no_polyglot, object(), "normal") is None
+    assert build_oracle_from_finding(no_marker, object(), "normal") is None
+
+
+@pytest.mark.parametrize(("polyglot", "marker"), [("{{config}}", "49"), ("{{7*'7'}}", "49"), ("{{7**3}}", "343")])
+def test_ssti_oracle_refuses_a_short_marker_it_cannot_replace(polyglot, marker):
+    # Older recipes. Any page can hold two or three digits by chance, and without
+    # a plain 7*7 to swap for a long product there is nothing better to look for.
+    finding = _finding()
+    finding["verification_recipe"].update(polyglot=polyglot, marker=marker)
+    assert build_oracle_from_finding(finding, object(), "normal") is None
+
+
+def test_ssti_oracle_reuses_idempotent_replay_kind_no_schema_bump():
+    # The SSTI oracle must NOT introduce a new OracleKind or bump SCHEMA_VERSION:
+    # it reuses idempotent_replay via IdempotentReplayOracle.for_intensity. The
+    # receipt-unchanged guarantee (engine/receipt.py untouched) is covered by
+    # these two invariants plus VCS: a new kind or a schema bump would both live
+    # in receipt.py, so an unchanged SCHEMA_VERSION and the reused kind establish
+    # the oracle added nothing there.
+    from engine import receipt
+
+    assert receipt.SCHEMA_VERSION == 1
+    oracle = build_oracle_from_finding(_finding(), object(), "normal")
+    assert oracle is not None
+    assert oracle.kind is receipt.OracleKind.idempotent_replay
+
+
+def test_ssti_probe_emits_ssti_recipe():
+    from engine.probes.web.ssti_fuzz import _emit
+
+    f = _emit("http://t/render", "${{7*7}}", "body: 49", param="template", marker="49")
+    rec = f["verification_recipe"]
+    assert rec["oracle"] == "ssti"
+    assert rec["url"] == "http://t/render"
+    assert rec["param"] == "template"
+    assert rec["polyglot"] == "${{7*7}}"
+    assert rec["marker"] == "49"
+    # The emitted recipe must round-trip into an SSTI oracle.
+    oracle = build_oracle_from_finding(f, object(), "normal")
+    assert oracle is not None
